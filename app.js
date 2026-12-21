@@ -17,6 +17,7 @@ const RELEASE_NOTES = [
   'Re-importing a check-ins CSV reuses older placeholder rows instead of counting a beer twice',
   'The date and time field stays inside the check-in card',
   'Settings can open your Untappd profile in Safari, and a saved profile page can be imported',
+  'Beer names like Smithwick’s show a real apostrophe instead of &#039;',
 ];
 
 const BREWERY_BROWSE_SORTS = new Set(['name', 'rating', 'beers']);
@@ -98,6 +99,81 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/** Decode HTML entities Untappd leaves in names (e.g. Smithwick&#039;s → Smithwick's). */
+function decodeHtmlEntities(value) {
+  let s = String(value || '');
+  if (!s.includes('&')) return s;
+  for (let i = 0; i < 3 && s.includes('&'); i += 1) {
+    const prev = s;
+    s = s
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&quot;/g, '"')
+      .replace(/&#0*39;|&apos;/gi, "'")
+      .replace(/&#x0*27;/gi, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&#(\d+);/g, (match, n) => {
+        const code = Number(n);
+        try {
+          return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+        } catch {
+          return match;
+        }
+      })
+      .replace(/&#x([0-9a-f]+);/gi, (match, h) => {
+        const code = parseInt(h, 16);
+        try {
+          return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+        } catch {
+          return match;
+        }
+      })
+      .replace(/&amp;/g, '&');
+    if (s === prev) break;
+  }
+  return s;
+}
+
+const CHECKIN_ENTITY_FIELDS = [
+  'beer', 'brewery', 'breweryFull', 'style', 'comment', 'venue',
+  'venueCity', 'venueState', 'venueCountry', 'flavors', 'purchaseVenue',
+  'serving', 'friends',
+];
+
+function decodeCheckinEntities(checkin) {
+  if (!checkin || typeof checkin !== 'object') return false;
+  let changed = false;
+  for (const key of CHECKIN_ENTITY_FIELDS) {
+    if (typeof checkin[key] !== 'string' || !checkin[key].includes('&')) continue;
+    const next = decodeHtmlEntities(checkin[key]);
+    if (next !== checkin[key]) {
+      checkin[key] = next;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** Fix already-saved check-ins that still have literal &#039; in beer names. */
+function migrateEncodedLibraryText(lib) {
+  let changed = false;
+  for (const checkin of lib.checkins || []) {
+    if (decodeCheckinEntities(checkin)) changed = true;
+  }
+  for (const item of lib.wishlist || []) {
+    for (const key of ['beer', 'brewery', 'breweryFull']) {
+      if (typeof item[key] !== 'string' || !item[key].includes('&')) continue;
+      const next = decodeHtmlEntities(item[key]);
+      if (next !== item[key]) {
+        item[key] = next;
+        changed = true;
+      }
+    }
+  }
+  if (changed) rebuildBeerIndex(lib);
+  return changed;
 }
 
 function stripDiacritics(s) {
@@ -655,7 +731,8 @@ function loadLibrary() {
   if (!raw || typeof raw !== 'object' || !raw.beers) return emptyLibrary();
   const needsMigration = !Array.isArray(raw.checkins);
   const lib = ensureLibraryShape(raw);
-  if (needsMigration) saveLibrary(lib);
+  const decoded = migrateEncodedLibraryText(lib);
+  if (needsMigration || decoded) saveLibrary(lib);
   return lib;
 }
 
@@ -863,26 +940,26 @@ function fromDatetimeLocalValue(value) {
 }
 
 function checkinFromCsvRow(row, index) {
-  const beer = String(row.beer_name || '').trim();
-  const breweryFull = String(row.brewery_name || '').trim();
+  const beer = decodeHtmlEntities(String(row.beer_name || '')).trim();
+  const breweryFull = decodeHtmlEntities(String(row.brewery_name || '')).trim();
   if (!beer || !breweryFull) return null;
   const bid = String(row.bid || '').trim();
   const checkinId = String(row.checkin_id || '').trim();
   const brewery = shortBreweryName(breweryFull);
-  return {
+  const checkin = {
     id: checkinId || `row-${index}-${bid || cacheKey(brewery, beer)}`,
     checkinId,
     beer,
     brewery,
     breweryFull,
-    style: String(row.beer_type || '').trim(),
+    style: decodeHtmlEntities(String(row.beer_type || '')).trim(),
     abv: optionalNum(row.beer_abv, { zeroIsEmpty: true }),
     ibu: optionalNum(row.beer_ibu, { zeroIsEmpty: true }),
-    comment: String(row.comment || '').trim(),
-    venue: String(row.venue_name || '').trim(),
-    venueCity: String(row.venue_city || '').trim(),
-    venueState: String(row.venue_state || '').trim(),
-    venueCountry: String(row.venue_country || '').trim(),
+    comment: decodeHtmlEntities(String(row.comment || '')).trim(),
+    venue: decodeHtmlEntities(String(row.venue_name || '')).trim(),
+    venueCity: decodeHtmlEntities(String(row.venue_city || '')).trim(),
+    venueState: decodeHtmlEntities(String(row.venue_state || '')).trim(),
+    venueCountry: decodeHtmlEntities(String(row.venue_country || '')).trim(),
     venueLat: optionalNum(row.venue_lat),
     venueLng: optionalNum(row.venue_lng),
     rating: optionalNum(row.rating_score, { zeroIsEmpty: true }),
@@ -892,12 +969,12 @@ function checkinFromCsvRow(row, index) {
     createdAt: String(row.created_at || '').trim(),
     bid,
     breweryId: String(row.brewery_id || '').trim(),
-    breweryCountry: String(row.brewery_country || '').trim(),
-    breweryCity: String(row.brewery_city || '').trim(),
-    breweryState: String(row.brewery_state || '').trim(),
-    flavors: String(row.flavor_profiles || '').trim(),
-    purchaseVenue: String(row.purchase_venue || '').trim(),
-    serving: String(row.serving_type || '').trim(),
+    breweryCountry: decodeHtmlEntities(String(row.brewery_country || '')).trim(),
+    breweryCity: decodeHtmlEntities(String(row.brewery_city || '')).trim(),
+    breweryState: decodeHtmlEntities(String(row.brewery_state || '')).trim(),
+    flavors: decodeHtmlEntities(String(row.flavor_profiles || '')).trim(),
+    purchaseVenue: decodeHtmlEntities(String(row.purchase_venue || '')).trim(),
+    serving: decodeHtmlEntities(String(row.serving_type || '')).trim(),
     photoUrl: String(row.photo_url || '').trim(),
     globalRating: optionalNum(row.global_rating_score, { zeroIsEmpty: true }),
     globalRatingDecimals: optionalNum(row.global_rating_score, { zeroIsEmpty: true }) == null
@@ -907,13 +984,15 @@ function checkinFromCsvRow(row, index) {
     globalWeightedDecimals: optionalNum(row.global_weighted_rating_score, { zeroIsEmpty: true }) == null
       ? null
       : ratingDecimalPlaces(row.global_weighted_rating_score),
-    friends: String(row.tagged_friends || '').trim(),
+    friends: decodeHtmlEntities(String(row.tagged_friends || '')).trim(),
     toasts: optionalNum(row.total_toasts),
     commentsCount: optionalNum(row.total_comments),
     checkinUrl: String(row.checkin_url || '').trim(),
     beerUrl: String(row.beer_url || '').trim() || (bid ? `https://untappd.com/beer/${bid}` : ''),
     breweryUrl: String(row.brewery_url || '').trim(),
   };
+  decodeCheckinEntities(checkin);
+  return checkin;
 }
 
 function checkinFromAggregate(entry) {
@@ -1353,7 +1432,7 @@ function parseCapturedWhen(raw) {
 }
 
 function cleanCaptureText(value) {
-  return String(value || '').replace(/\s+/g, ' ').trim();
+  return decodeHtmlEntities(String(value || '')).replace(/\s+/g, ' ').trim();
 }
 
 /** Check-ins from an Untappd profile activity page (public HTML or a saved copy). */
@@ -1397,8 +1476,8 @@ function checkinsFromActivityHtml(html) {
 }
 
 function checkinFromCapture(item) {
-  const beer = String(item?.beer || '').trim();
-  const breweryFull = String(item?.brewery || item?.breweryFull || '').trim();
+  const beer = cleanCaptureText(item?.beer);
+  const breweryFull = cleanCaptureText(item?.brewery || item?.breweryFull);
   const id = String(item?.id || item?.checkinId || '').trim();
   if (!beer || !id) return null;
   const bid = String(item?.bid || '').trim();
@@ -1414,16 +1493,17 @@ function checkinFromCapture(item) {
     beer,
     brewery: shortBreweryName(breweryFull) || breweryFull,
     breweryFull: breweryFull || shortBreweryName(breweryFull),
-    comment: String(item.comment || '').trim(),
-    venue: String(item.venue || '').trim(),
+    comment: cleanCaptureText(item.comment),
+    venue: cleanCaptureText(item.venue),
     rating,
     ratingDecimals: rating == null ? null : ratingDecimalPlaces(ratingSource),
     createdAt: parseCapturedWhen(item.createdAt),
     bid,
-    serving: String(item.serving || '').trim(),
+    serving: cleanCaptureText(item.serving),
     beerUrl: String(item.beerUrl || '').trim() || (bid ? `https://untappd.com/beer/${bid}` : ''),
     checkinUrl: String(item.checkinUrl || '').trim() || `https://untappd.com/c/${id}`,
-    purchaseVenue: String(item.purchaseVenue || '').trim(),
+    purchaseVenue: cleanCaptureText(item.purchaseVenue)
+      .replace(/^Purchased at\s+/i, ''),
   };
 }
 
@@ -1891,6 +1971,7 @@ window.TappdIn = {
   APP_VERSION,
   parseBeerUrl,
   parseUntappdBeerUrl,
+  decodeHtmlEntities,
   normalizeMatchText,
   cacheKey,
   scoreCandidate,

@@ -232,6 +232,42 @@ test('profile HTML capture merges check-ins without duplicating', () => {
   assert.doesNotThrow(() => new w.Function(bookmark.slice('javascript:'.length)));
 });
 
+test('decodes &#039; in captured beer names and migrates stored check-ins', () => {
+  const { w, d } = boot();
+  assert.equal(w.TappdIn.decodeHtmlEntities("Smithwick&#039;s"), "Smithwick's");
+  assert.equal(w.TappdIn.decodeHtmlEntities('O&apos;Hara&#39;s'), "O'Hara's");
+  const imported = w.TappdIn.importCapturedCheckins(JSON.stringify({
+    tappdInCapture: 1,
+    checkins: [{
+      id: '1600000001',
+      beer: "Smithwick&#039;s",
+      brewery: 'Guinness',
+      venue: 'Tavern at the End of the World',
+      rating: 4.1,
+      createdAt: 'Sun, 23 Nov 2026 18:05:00 +0000',
+      serving: 'Draft',
+      bid: '1',
+    }],
+  }));
+  assert.equal(imported.added, 1);
+  let lib = JSON.parse(w.localStorage.getItem('tappd-in.beerLibrary'));
+  assert.equal(lib.checkins[0].beer, "Smithwick's");
+  w.TappdIn.renderHadLog();
+  assert.match(d.getElementById('had-list').textContent, /Smithwick's/);
+  assert.equal(d.getElementById('had-list').textContent.includes('&#039;'), false);
+
+  // Already-saved bad data is repaired on the next load.
+  lib.checkins[0].beer = "Smithwick&#039;s";
+  w.localStorage.setItem('tappd-in.beerLibrary', JSON.stringify(lib));
+  const { d: d2, w: w2 } = boot((dom) => {
+    dom.window.localStorage.setItem('tappd-in.beerLibrary', JSON.stringify(lib));
+  });
+  assert.equal(w2.TappdIn.libraryLookup('Guinness', "Smithwick's")?.beer, "Smithwick's");
+  assert.match(d2.getElementById('had-list').textContent, /Smithwick's/);
+  const repaired = JSON.parse(w2.localStorage.getItem('tappd-in.beerLibrary'));
+  assert.equal(repaired.checkins[0].beer, "Smithwick's");
+});
+
 test('account JSON is saved beers, not dated check-ins', () => {
   const { w, d } = boot();
   const csv = fs.readFileSync(

@@ -579,14 +579,43 @@ export function buildResolveResponse(brewery, beer, pages, extras = {}) {
   return body;
 }
 
+/** Decode HTML entities Untappd leaves in link text (e.g. Smithwick&#039;s). */
+export function decodeHtmlEntities(value) {
+  let s = String(value || '');
+  if (!s.includes('&')) return s;
+  for (let i = 0; i < 3 && s.includes('&'); i += 1) {
+    const prev = s;
+    s = s
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&quot;/g, '"')
+      .replace(/&#0*39;|&apos;/gi, "'")
+      .replace(/&#x0*27;/gi, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&#(\d+);/g, (match, n) => {
+        const code = Number(n);
+        try {
+          return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+        } catch {
+          return match;
+        }
+      })
+      .replace(/&#x([0-9a-f]+);/gi, (match, h) => {
+        const code = parseInt(h, 16);
+        try {
+          return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+        } catch {
+          return match;
+        }
+      })
+      .replace(/&amp;/g, '&');
+    if (s === prev) break;
+  }
+  return s;
+}
+
 function stripHtml(value) {
-  return String(value || '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
+  return decodeHtmlEntities(String(value || '').replace(/<[^>]+>/g, ' '))
     .replace(/\s+/g, ' ')
     .trim();
 }

@@ -11,6 +11,7 @@
 - **Check-in CSV** — re-import reuses older `legacy-` / `row-` placeholder rows so a beer is not counted twice. Check-ins that exist only on this device stay.
 - **Check-in edit** — the date and time field stays inside the card.
 - **Untappd profile** — Settings can open the profile in Safari. A saved profile page can be imported. The public profile still returns only the few check-ins shown before sign-in.
+- **Beer names** — HTML entities from Untappd (`Smithwick&#039;s`) decode to a real apostrophe in the log, including already-saved check-ins after an update.
 
 ## What changed (0.9.6)
 
@@ -38,6 +39,7 @@ Stay on `0.x.y-beta` until an explicit **1.0** launch. Do not tag `1.x` before t
 | Type Lupulin under North Park | Hint: Had · 4.4 · North Park avg … |
 | Trends tab | Check-ins + brewery charts |
 | Tap a log check-in | Date & time stays inside the card |
+| Had log with Smithwick&#039;s | Shows Smithwick’s (real apostrophe) |
 
 ## Known limits
 
