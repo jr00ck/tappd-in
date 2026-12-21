@@ -1,4 +1,4 @@
-const CACHE = 'tappd-in-v0.9.6-beta';
+const CACHE = 'tappd-in-v0.9.7-beta';
 const ASSETS = [
   './',
   './index.html',

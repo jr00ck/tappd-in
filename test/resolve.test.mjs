@@ -20,6 +20,7 @@ import {
   parseUntappdActivityHtml,
   parseUntappdSearchConfig,
   untappdUsernameFromInput,
+  decodeHtmlEntities,
 } from '../proxy/resolve-core.js';
 
 test('cleanUntappdTitle strips Photos chrome before beer/brewery split', () => {
@@ -245,6 +246,22 @@ test('parseUntappdActivityHtml reads a profile check-in card', () => {
     </div>`);
   assert.equal(stamped[0].createdAt.includes('2021'), true);
   assert.equal(untappdUsernameFromInput('https://untappd.com/user/jr00ck/'), 'jr00ck');
+});
+
+test('parseUntappdActivityHtml decodes &#039; in beer names', () => {
+  assert.equal(decodeHtmlEntities("Smithwick&#039;s"), "Smithwick's");
+  const rows = parseUntappdActivityHtml(`
+    <div data-checkin-id="42">
+      <a href="/b/guinness-smithwicks/99">Smithwick&#039;s</a>
+      <a href="/Guinness">Guinness</a>
+      <a href="/v/tavern/1">Tavern at the End of the World</a>
+      <div class="caps" data-rating="4.1"></div>
+      <p class="serving"><span>Draft</span></p>
+    </div>`);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].beer, "Smithwick's");
+  assert.equal(rows[0].brewery, 'Guinness');
+  assert.equal(rows[0].venue, 'Tavern at the End of the World');
 });
 
 test('Mikerphone Driving Up the Coast single search hit auto-resolves', () => {

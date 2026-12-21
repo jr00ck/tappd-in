@@ -1,9 +1,13 @@
 # Tappd In — status
 
-**Version:** 0.9.6-beta  
+**Version:** 0.9.7-beta  
 **Live:** https://jr00ck.github.io/tappd-in/  
 **Worker:** https://tappd-in-catalog.rerun-cost-xbox.workers.dev (`GET /resolve`, `POST /resolve-batch`, `GET /checkins?user=`)  
-**Updated:** 2026-11-18
+**Updated:** 2026-12-20
+
+## What changed (0.9.7)
+
+- **Beer names** — HTML entities from Untappd (`Smithwick&#039;s`) decode to a real apostrophe in the log, including already-saved check-ins after an update.
 
 ## What changed (0.9.6)
 
@@ -19,7 +23,7 @@
 ## What changed (0.9.4)
 
 - **Find links** — Untappd’s own Algolia beer search first (same index as Search Untappd); auto-links exact / single hits. Perplexity is fallback for typos. Algolia keys refresh from untappd.com/search HTML if they rotate.
-- **Search Untappd** — opens the filled search outside the in-app browser (Safari / Android Untappd intent). Untappd has no Search deep link.
+- **Search Untappd** — opens the real search outside the in-app browser (Safari / Android Untappd intent). Untappd has no Search deep link.
 
 ## What changed (0.9.3)
 
@@ -60,6 +64,7 @@ Stay on `0.x.y-beta` until an explicit **1.0** launch. Do not tag `1.x` before t
 | Breweries tab → North Park | Beers + avg; Queue beers selects chip on Log |
 | Type Lupulin under North Park | Hint: Had · 4.4 · North Park avg … |
 | Trends tab | Check-ins + brewery charts |
+| Had log with Smithwick&#039;s | Shows Smithwick’s (real apostrophe) |
 
 ## Known limits
 
