@@ -47,18 +47,19 @@
         <button type="button" id="save-settings-btn" class="secondary-outline-btn">Save preferences</button>
         <div class="import-block">
           <h3 class="subsection-title">Your Untappd export</h3>
-          <p class="hint">The check-ins CSV is every beer you've had, with the date, your rating, and where. Importing a newer export adds check-ins you didn't have and updates ratings. It does not duplicate ones already saved. The account JSON is wish lists, without check-in dates. Both stay on this device.</p>
+          <p class="hint">The check-ins CSV is every beer you've had, with the date, your rating, and where. Importing a newer export adds check-ins you didn't have and updates ratings. It does not duplicate ones already saved. A saved Untappd profile page can be imported too. The account JSON is wish lists, without check-in dates. Both stay on this device.</p>
           <button type="button" id="import-export-btn" class="secondary-outline-btn">Import check-ins / account</button>
-          <input type="file" id="import-export-input" accept=".csv,.json,text/csv,application/json" multiple hidden>
+          <input type="file" id="import-export-input" accept=".csv,.json,.html,.htm,text/csv,application/json,text/html" multiple hidden>
           <p id="library-status" class="hint" hidden></p>
         </div>
         <div class="import-block">
           <h3 class="subsection-title">Recent check-ins from the site</h3>
-          <p class="hint">Update check-ins reads your public Untappd profile. Untappd often only shows a few check-ins until you’re signed in, and it may block the automatic fetch. The bookmark still works on the signed-in page: scroll so the check-ins you want are on screen, run it, then paste them here.</p>
+          <p class="hint">Update check-ins reads your public Untappd profile. Untappd often only shows a few check-ins until you’re signed in, and it may block the automatic fetch. Untappd login stays in Safari. On iPhone, open your profile in Safari and use the capture bookmark there, or import a saved profile page or the full check-ins CSV.</p>
           <label for="untappd-user">Untappd username or profile URL</label>
           <input type="text" id="untappd-user" autocomplete="off" placeholder="yourname or untappd.com/user/yourname">
           <button type="button" id="sync-checkins-btn" class="secondary-outline-btn">Update check-ins</button>
           <div class="row-actions">
+            <button type="button" id="open-untappd-profile-btn" class="secondary-outline-btn">Open Untappd profile</button>
             <button type="button" id="copy-capture-btn" class="secondary-outline-btn">Copy capture bookmark</button>
             <button type="button" id="paste-checkins-btn" class="secondary-outline-btn">Paste check-ins</button>
           </div>

@@ -28,10 +28,10 @@ function boot(setup) {
   return { dom, errors, w: dom.window, d: dom.window.document };
 }
 
-test('boots as v0.9.6-beta with chip + find UI', () => {
+test('boots as v0.9.7-beta with chip + find UI', () => {
   const { d, errors } = boot();
   assert.equal(errors.length, 0, errors.join(' | '));
-  assert.equal(d.getElementById('app-version').textContent, 'v0.9.6-beta');
+  assert.equal(d.getElementById('app-version').textContent, 'v0.9.7-beta');
   assert.ok(d.getElementById('brewery-chip'));
   assert.ok(d.getElementById('brewery-suggest'));
   assert.ok(d.getElementById('nav-trends'));
@@ -712,4 +712,100 @@ test('resolve worker supports batch + perplexity', () => {
   assert.match(worker, /api\.perplexity\.ai\/search/);
   assert.match(worker, /resolve-batch/);
   assert.doesNotMatch(worker, /catalog\.beer/);
+});
+
+test('imported ratings keep the decimal places from the file', () => {
+  const { d, w } = boot();
+  const csv = fs.readFileSync(
+    path.join(root, 'test/fixtures/untappd-checkins-sample.csv'),
+    'utf8'
+  );
+  w.TappdIn.importCheckinsCsv(csv);
+  const lib = JSON.parse(w.localStorage.getItem('tappd-in.beerLibrary'));
+  assert.equal(lib.ratingPrecision, 1);
+  const expandMonths = () => {
+    w.TappdIn.renderHadLog();
+    d.querySelectorAll('.month-toggle').forEach((btn) => {
+      if (btn.getAttribute('aria-expanded') === 'false') btn.click();
+    });
+  };
+  expandMonths();
+  const ratings = [...d.querySelectorAll('.entry-rating')].map((el) => el.textContent);
+  assert.ok(ratings.includes('4.0'));
+  assert.ok(ratings.includes('4.4'));
+  assert.equal(ratings.includes('4'), false);
+
+  const twoPlaces = csv
+    .replace(',4,2025-06-29', ',4.00,2025-06-29')
+    .replace(',4.5,2025-08-10', ',4.50,2025-08-10')
+    .replace(',4.4,2026-10-10', ',4.40,2026-10-10');
+  w.TappdIn.importCheckinsCsv(twoPlaces);
+  const again = JSON.parse(w.localStorage.getItem('tappd-in.beerLibrary'));
+  assert.equal(again.ratingPrecision, 2);
+  expandMonths();
+  const precise = [...d.querySelectorAll('.entry-rating')].map((el) => el.textContent);
+  assert.ok(precise.includes('4.00'));
+  assert.ok(precise.includes('4.50'));
+  d.querySelector('.entry[data-id="1545006136"]').click();
+  assert.equal(d.getElementById('checkin-rating').value, '4.00');
+});
+
+test('CSV import reuses older placeholder check-ins instead of counting twice', () => {
+  const { w } = boot((dom) => {
+    dom.window.localStorage.setItem('tappd-in.beerLibrary', JSON.stringify({
+      version: 1,
+      beers: {
+        'north park|tdh infinite content': {
+          beer: 'TDH Infinite Content',
+          brewery: 'North Park',
+          breweryFull: 'North Park Beer Company',
+          bid: '5631465',
+          rating: 4,
+          lastHad: '2025-06-29 14:18:28',
+          checkins: 1,
+        },
+      },
+    }));
+  });
+  const migrated = JSON.parse(w.localStorage.getItem('tappd-in.beerLibrary'));
+  assert.equal(migrated.checkins.length, 1);
+  assert.match(migrated.checkins[0].id, /^legacy-/);
+
+  const csv = fs.readFileSync(
+    path.join(root, 'test/fixtures/untappd-checkins-sample.csv'),
+    'utf8'
+  );
+  const imported = w.TappdIn.importCheckinsCsv(csv);
+  assert.equal(imported.rows, 6);
+  const lib = JSON.parse(w.localStorage.getItem('tappd-in.beerLibrary'));
+  assert.equal(lib.checkins.length, 6);
+  assert.equal(lib.checkins.filter((c) => c.beer === 'TDH Infinite Content').length, 1);
+  assert.equal(lib.checkins.find((c) => c.beer === 'TDH Infinite Content').id, '1492150438');
+  assert.equal(w.TappdIn.libraryLookup('North Park', 'TDH Infinite Content').checkins, 1);
+});
+
+test('profile capture after CSV does not add a second row for the same Untappd id', () => {
+  const { w } = boot();
+  const csv = fs.readFileSync(
+    path.join(root, 'test/fixtures/untappd-checkins-sample.csv'),
+    'utf8'
+  );
+  w.TappdIn.importCheckinsCsv(csv);
+  const html = `
+    <div class="item" data-checkin-id="1492150438">
+      <div class="checkin">
+        <p class="text">
+          <a href="/user/x">X</a> is drinking an
+          <a href="/b/north-park-beer-company-tdh-infinite-content/5631465">TDH Infinite Content</a>
+          by <a href="/NorthParkBeerCo">North Park Beer Company</a>
+        </p>
+        <div class="caps" data-rating="4.0"></div>
+        <a class="time" data-gregtime="Sun, 29 Jun 2025 21:18:28 +0000">29 Jun 25</a>
+      </div>
+    </div>`;
+  const captured = w.TappdIn.importCapturedCheckins(html);
+  assert.equal(captured.added, 0);
+  const lib = JSON.parse(w.localStorage.getItem('tappd-in.beerLibrary'));
+  assert.equal(lib.checkins.length, 6);
+  assert.equal(lib.checkins.filter((c) => c.beer === 'TDH Infinite Content').length, 1);
 });

@@ -1,9 +1,16 @@
 # Tappd In — status
 
-**Version:** 0.9.6-beta  
+**Version:** 0.9.7-beta  
 **Live:** https://jr00ck.github.io/tappd-in/  
 **Worker:** https://tappd-in-catalog.rerun-cost-xbox.workers.dev (`GET /resolve`, `POST /resolve-batch`, `GET /checkins?user=`)  
-**Updated:** 2026-11-18
+**Updated:** 2026-12-22
+
+## What changed (0.9.7)
+
+- **Ratings** — log ratings keep the decimal places from the check-ins CSV (`4.0` or `4.00`).
+- **Check-in CSV** — re-import reuses older `legacy-` / `row-` placeholder rows so a beer is not counted twice. Check-ins that exist only on this device stay.
+- **Check-in edit** — the date and time field stays inside the card.
+- **Untappd profile** — Settings can open the profile in Safari. A saved profile page can be imported. The public profile still returns only the few check-ins shown before sign-in.
 
 ## What changed (0.9.6)
 
@@ -16,37 +23,6 @@
 - **Check-in CSV** — re-import merges by check-in id: new rows are added, changed ratings and notes are updated, duplicates are skipped, and check-ins that exist only on this device stay.
 - **Profile paste** — a bookmarklet copies the check-ins loaded on your Untappd profile (you have to be signed in there). The app cannot read an Untappd login inside its own window.
 
-## What changed (0.9.4)
-
-- **Find links** — Untappd’s own Algolia beer search first (same index as Search Untappd); auto-links exact / single hits. Perplexity is fallback for typos. Algolia keys refresh from untappd.com/search HTML if they rotate.
-- **Search Untappd** — opens the filled search outside the in-app browser (Safari / Android Untappd intent). Untappd has no Search deep link.
-
-## What changed (0.9.3)
-
-- **Breweries tab** — search filter + sort by A–Z, rating, or beer count
-- **Beer details** — brewery is editable; fixing a mistype keeps the beer and clears the old miss for Retry
-- **Open in Untappd** — uses https Universal Links / App Links so an already-open Untappd app still navigates to the beer
-
-## What changed (0.9.2)
-
-- **Find links** — keeps full brewery names (“Brewing Company”, etc.) for Untappd search while the UI stays short
-- **Bare brewery queries** — resolve also tries common suffixes when you only typed the short name
-- **Search Untappd** — prefers the Untappd app (Android intent / iOS copy + open) instead of an in-app browser
-
-## What changed (0.9.1)
-
-- **Brewery typeahead** — tapping a suggestion no longer leaves the partial typed text
-- **Breweries tab** — list every logged brewery; tap for beers + stats; Queue beers jumps back to Log
-- **Batch resolve** — per-query Perplexity groups (multi-brewery Find links no longer starve later beers); empty misses get a multi-variant fallback
-
-## What changed (0.9.0)
-
-- **Log / Trends tabs** — check-ins, avg rating, unique beers, breweries, venues
-- **Typeahead pills** for brewery/beer from Had (no always-on Recent strip)
-- **New vs had:** match hint shows your beer rating and the brewery average
-- **Brewery shelf** under the selected brewery chip — expand to see every beer you've had there
-- **Venue 📍** on check-in edit; Had rows put brewery left / time right
-
 ## Versioning
 
 Stay on `0.x.y-beta` until an explicit **1.0** launch. Do not tag `1.x` before that.
@@ -56,13 +32,16 @@ Stay on `0.x.y-beta` until an explicit **1.0** launch. Do not tag `1.x` before t
 | Action | Expected |
 |--------|----------|
 | Import sample CSV + select North Park | Shelf: 3 beers + avg; expand lists Lupulin 4.4 |
+| Import sample CSV | Log ratings show `4.0` for whole-number scores |
 | Type “Nort” then tap North Park | Chip shows North Park (not Nort) |
 | Breweries tab → North Park | Beers + avg; Queue beers selects chip on Log |
 | Type Lupulin under North Park | Hint: Had · 4.4 · North Park avg … |
 | Trends tab | Check-ins + brewery charts |
+| Tap a log check-in | Date & time stays inside the card |
 
 ## Known limits
 
 - Brewery avg = mean of unique beers you’ve rated there (not re-weighted by re-checkins)
 - Locate uses Nominatim; never auto-runs on open
 - CSV re-import updates fields from the file (ratings, notes, place). Check-ins that are not in the file are kept. A profile paste only fills the fields it could see.
+- Public Untappd profile fetch cannot sign in, so it usually sees only the latest few check-ins
