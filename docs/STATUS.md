@@ -1,16 +1,19 @@
 # Tappd In — status
 
-**Version:** 0.9.7-beta  
+**Version:** 0.9.8-beta  
 **Live:** https://jr00ck.github.io/tappd-in/  
 **Worker:** https://tappd-in-catalog.rerun-cost-xbox.workers.dev (`GET /resolve`, `POST /resolve-batch`, `GET /checkins?user=`)  
 **Updated:** 2026-12-22
 
-## What changed (0.9.7)
+## What changed (0.9.8)
 
 - **Ratings** — log ratings keep the decimal places from the check-ins CSV (`4.0` or `4.00`).
 - **Check-in CSV** — re-import reuses older `legacy-` / `row-` placeholder rows so a beer is not counted twice. Check-ins that exist only on this device stay.
 - **Check-in edit** — the date and time field stays inside the card.
 - **Untappd profile** — Settings can open the profile in Safari. A saved profile page can be imported. The public profile still returns only the few check-ins shown before sign-in.
+
+## What changed (0.9.7)
+
 - **Beer names** — HTML entities from Untappd (`Smithwick&#039;s`) decode to a real apostrophe in the log, including already-saved check-ins after an update.
 
 ## What changed (0.9.6)
