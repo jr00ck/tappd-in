@@ -7,20 +7,17 @@ const HISTORY_KEY = 'tappd-in.breweryHistory';
 const SESSION_KEY = 'tappd-in.session';
 const LIBRARY_KEY = 'tappd-in.beerLibrary';
 
-const APP_VERSION = '0.9.7-beta';
+const APP_VERSION = '0.9.8-beta';
 // Short build id while iterating — set e.g. 'a1', clear before tagging a release.
 // Never shown on the live Pages host even if forgotten.
 const PREVIEW_BUILD = '';
 const PRODUCTION_HOST = 'jr00ck.github.io';
 const RELEASE_NOTES = [
+  'Ratings keep the decimal places from the check-ins CSV, so 4 shows as 4.0 or 4.00',
+  'Re-importing a check-ins CSV reuses older placeholder rows instead of counting a beer twice',
+  'The date and time field stays inside the check-in card',
+  'Settings can open your Untappd profile in Safari, and a saved profile page can be imported',
   'Beer names like Smithwick’s show a real apostrophe instead of &#039;',
-  'One Untappd search result is linked, including typos and shortened names',
-  'Find links runs the same Untappd search as Search Untappd and links a single exact hit',
-  'A miss shows how many Untappd search results came back',
-  'Re-importing a check-ins CSV adds new rows and updates ratings without duplicating',
-  'Find links uses Untappd’s own search first (auto-links exact hits); AI web search is the fallback',
-  'Search Untappd opens the real search outside the in-app browser',
-  'Breweries tab — search + sort by A–Z, rating, or beer count',
 ];
 
 const BREWERY_BROWSE_SORTS = new Set(['name', 'rating', 'beers']);
@@ -823,6 +820,45 @@ function optionalNum(value, { zeroIsEmpty = false } = {}) {
   return n;
 }
 
+/** Decimal places in the original rating text, including trailing zeros ("4.0" → 1). */
+function ratingDecimalPlaces(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text || !Number.isFinite(Number(text))) return null;
+  const dot = text.indexOf('.');
+  return dot < 0 ? 0 : Math.max(0, text.length - dot - 1);
+}
+
+function maxRatingDecimalPlaces(values) {
+  let max = 0;
+  let seen = false;
+  for (const value of values || []) {
+    const places = ratingDecimalPlaces(value);
+    if (places == null) continue;
+    seen = true;
+    if (places > max) max = places;
+  }
+  return seen ? max : null;
+}
+
+function inferLibraryRatingPrecision(lib) {
+  if (Number.isInteger(lib?.ratingPrecision) && lib.ratingPrecision >= 0) {
+    return lib.ratingPrecision;
+  }
+  let max = 0;
+  for (const checkin of lib?.checkins || []) {
+    if (Number.isInteger(checkin?.ratingDecimals) && checkin.ratingDecimals > max) {
+      max = checkin.ratingDecimals;
+    }
+    const places = ratingDecimalPlaces(checkin?.rating);
+    if (places != null && places > max) max = places;
+  }
+  return max;
+}
+
+function userRatingPrecision() {
+  return inferLibraryRatingPrecision(loadLibrary());
+}
+
 /** Untappd CSV datetimes are local wall time: "2025-06-29 14:18:28". */
 function parseCheckinDate(raw) {
   const m = String(raw || '').trim().match(
@@ -852,10 +888,21 @@ function monthLabelFromKey(key) {
   });
 }
 
-function fmtRating(n) {
+function fmtRating(n, decimals) {
   if (n == null || !Number.isFinite(Number(n)) || Number(n) <= 0) return '';
   const rounded = Math.round(Number(n) * 100) / 100;
+  const requested = decimals != null ? decimals : userRatingPrecision();
+  const own = ratingDecimalPlaces(rounded) || 0;
+  const places = Math.max(requested || 0, own);
+  if (places > 0) return rounded.toFixed(Math.min(places, 2));
   return String(rounded);
+}
+
+function fmtGlobalRating(n, decimals) {
+  if (n == null || !Number.isFinite(Number(n)) || Number(n) <= 0) return '';
+  const rounded = Math.round(Number(n) * 100) / 100;
+  const places = Number.isInteger(decimals) ? decimals : Math.max(2, ratingDecimalPlaces(n) || 0);
+  return places > 0 ? rounded.toFixed(Math.min(places, 2)) : String(rounded);
 }
 
 function fmtAvg(n) {
@@ -863,7 +910,9 @@ function fmtAvg(n) {
   const tenths = Math.round(Number((Number(n) * 10).toFixed(8)));
   const whole = Math.trunc(tenths / 10);
   const frac = Math.abs(tenths % 10);
-  return frac ? `${whole}.${frac}` : String(whole);
+  if (frac) return `${whole}.${frac}`;
+  const precision = userRatingPrecision();
+  return precision > 0 ? Number(whole).toFixed(Math.min(precision, 2)) : String(whole);
 }
 
 function fmtCheckinWhen(raw) {
@@ -914,6 +963,9 @@ function checkinFromCsvRow(row, index) {
     venueLat: optionalNum(row.venue_lat),
     venueLng: optionalNum(row.venue_lng),
     rating: optionalNum(row.rating_score, { zeroIsEmpty: true }),
+    ratingDecimals: optionalNum(row.rating_score, { zeroIsEmpty: true }) == null
+      ? null
+      : ratingDecimalPlaces(row.rating_score),
     createdAt: String(row.created_at || '').trim(),
     bid,
     breweryId: String(row.brewery_id || '').trim(),
@@ -925,7 +977,13 @@ function checkinFromCsvRow(row, index) {
     serving: decodeHtmlEntities(String(row.serving_type || '')).trim(),
     photoUrl: String(row.photo_url || '').trim(),
     globalRating: optionalNum(row.global_rating_score, { zeroIsEmpty: true }),
+    globalRatingDecimals: optionalNum(row.global_rating_score, { zeroIsEmpty: true }) == null
+      ? null
+      : ratingDecimalPlaces(row.global_rating_score),
     globalWeighted: optionalNum(row.global_weighted_rating_score, { zeroIsEmpty: true }),
+    globalWeightedDecimals: optionalNum(row.global_weighted_rating_score, { zeroIsEmpty: true }) == null
+      ? null
+      : ratingDecimalPlaces(row.global_weighted_rating_score),
     friends: decodeHtmlEntities(String(row.tagged_friends || '')).trim(),
     toasts: optionalNum(row.total_toasts),
     commentsCount: optionalNum(row.total_comments),
@@ -1235,6 +1293,83 @@ function libraryCheckinMap(lib) {
   return byId;
 }
 
+function isPlaceholderCheckin(checkin) {
+  const id = String(checkin?.id || '');
+  const checkinId = String(checkin?.checkinId || '');
+  if (/^\d+$/.test(checkinId) || /^\d+$/.test(id)) return false;
+  return id.startsWith('legacy-') || id.startsWith('row-');
+}
+
+function checkinBeerKey(checkin) {
+  const bid = String(checkin?.bid || '').trim();
+  if (bid) return `bid:${bid}`;
+  const beer = String(checkin?.beer || '').trim();
+  if (!beer) return '';
+  return cacheKey(checkin.brewery || checkin.breweryFull, beer);
+}
+
+function checkinMinuteStamp(checkin) {
+  const d = parseCheckinDate(checkin?.createdAt);
+  if (d) {
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+  const raw = String(checkin?.createdAt || '').trim();
+  return raw ? raw.slice(0, 16) : '';
+}
+
+function checkinBeerMinuteKey(checkin) {
+  const beer = checkinBeerKey(checkin);
+  const minute = checkinMinuteStamp(checkin);
+  return beer && minute ? `${beer}\u001f${minute}` : '';
+}
+
+/**
+ * Match an incoming import row to one already saved.
+ * Untappd ids win. Placeholder rows from older libraries (legacy-/row-)
+ * are reused so a later CSV or profile import does not count the beer twice.
+ */
+function findImportedCheckin(byId, incoming, { absorbPlaceholder = false } = {}) {
+  const id = String(incoming?.id || '').trim();
+  const checkinId = String(incoming?.checkinId || '').trim();
+  if (id && byId.has(id)) return byId.get(id);
+  if (checkinId && byId.has(checkinId)) return byId.get(checkinId);
+  for (const existing of byId.values()) {
+    if (checkinId && String(existing.checkinId || '') === checkinId) return existing;
+    if (id && String(existing.checkinId || '') === id) return existing;
+  }
+
+  const minuteKey = checkinBeerMinuteKey(incoming);
+  const beerKey = checkinBeerKey(incoming);
+  let beerPlaceholder = null;
+  for (const existing of byId.values()) {
+    if (minuteKey && checkinBeerMinuteKey(existing) === minuteKey) {
+      if (isPlaceholderCheckin(existing) || isPlaceholderCheckin(incoming)) return existing;
+    }
+    if (
+      absorbPlaceholder
+      && isPlaceholderCheckin(existing)
+      && beerKey
+      && checkinBeerKey(existing) === beerKey
+    ) {
+      beerPlaceholder = existing;
+    }
+  }
+  return beerPlaceholder;
+}
+
+function storeImportedCheckin(byId, prev, next) {
+  if (prev?.id && String(prev.id) !== String(next.id)) byId.delete(String(prev.id));
+  byId.set(String(next.id), next);
+}
+
+function bumpRatingPrecision(lib, values, { replace = false } = {}) {
+  const precision = maxRatingDecimalPlaces(values);
+  if (precision == null) return;
+  if (replace || !Number.isInteger(lib.ratingPrecision)) lib.ratingPrecision = precision;
+  else lib.ratingPrecision = Math.max(lib.ratingPrecision, precision);
+}
+
 function finishCheckinImport(lib, byId, brewCounts) {
   lib.checkins = [...byId.values()];
   rebuildBeerIndex(lib);
@@ -1255,6 +1390,7 @@ function importCheckinsCsv(text) {
   let added = 0;
   let updated = 0;
   let unchanged = 0;
+  bumpRatingPrecision(lib, rows.map((row) => row.rating_score), { replace: true });
   rows.forEach((row, index) => {
     const checkin = checkinFromCsvRow(row, index);
     if (!checkin || seen.has(checkin.id)) return;
@@ -1264,14 +1400,15 @@ function importCheckinsCsv(text) {
       name: checkin.brewery,
       count: (brewCounts.get(brewKey)?.count || 0) + 1,
     });
-    const prev = byId.get(checkin.id);
+    const prev = findImportedCheckin(byId, checkin, { absorbPlaceholder: true });
     if (!prev) {
-      byId.set(checkin.id, checkin);
+      storeImportedCheckin(byId, null, checkin);
       added += 1;
       return;
     }
-    if (checkinSignature(prev) !== checkinSignature(checkin)) {
-      byId.set(checkin.id, { ...prev, ...checkin, id: prev.id });
+    const merged = { ...prev, ...checkin, id: checkin.id };
+    if (String(prev.id) !== String(merged.id) || checkinSignature(prev) !== checkinSignature(merged)) {
+      storeImportedCheckin(byId, prev, merged);
       updated += 1;
     } else {
       unchanged += 1;
@@ -1313,7 +1450,8 @@ function checkinsFromActivityHtml(html) {
     });
     const venue = links.find((a) => String(a.getAttribute('href') || '').startsWith('/v/'));
     const caps = item.querySelector('.caps');
-    const rating = caps ? Number(caps.getAttribute('data-rating')) : null;
+    const ratingRaw = caps?.getAttribute('data-rating');
+    const rating = ratingRaw == null || ratingRaw === '' ? null : Number(ratingRaw);
     const when = item.querySelector('a.time');
     const href = beer.getAttribute('href') || '';
     const bid = (href.match(/\/(\d+)\/?$/) || [])[1] || '';
@@ -1323,6 +1461,7 @@ function checkinsFromActivityHtml(html) {
       brewery: brew ? cleanCaptureText(brew.textContent) : '',
       venue: venue ? cleanCaptureText(venue.textContent) : '',
       rating: Number.isFinite(rating) ? rating : null,
+      ratingRaw: Number.isFinite(rating) ? String(ratingRaw) : '',
       createdAt: when?.getAttribute('data-gregtime') || '',
       bid,
       beerUrl: href ? `https://untappd.com${href.split('?')[0]}` : '',
@@ -1342,9 +1481,12 @@ function checkinFromCapture(item) {
   const id = String(item?.id || item?.checkinId || '').trim();
   if (!beer || !id) return null;
   const bid = String(item?.bid || '').trim();
-  const rating = item?.rating == null || item.rating === ''
+  const ratingSource = item?.ratingRaw != null && item.ratingRaw !== ''
+    ? item.ratingRaw
+    : item?.rating;
+  const rating = ratingSource == null || ratingSource === ''
     ? null
-    : optionalNum(item.rating, { zeroIsEmpty: true });
+    : optionalNum(ratingSource, { zeroIsEmpty: true });
   return {
     id,
     checkinId: id,
@@ -1354,6 +1496,7 @@ function checkinFromCapture(item) {
     comment: cleanCaptureText(item.comment),
     venue: cleanCaptureText(item.venue),
     rating,
+    ratingDecimals: rating == null ? null : ratingDecimalPlaces(ratingSource),
     createdAt: parseCapturedWhen(item.createdAt),
     bid,
     serving: cleanCaptureText(item.serving),
@@ -1365,7 +1508,7 @@ function checkinFromCapture(item) {
 }
 
 const CAPTURE_FIELDS = [
-  'beer', 'brewery', 'breweryFull', 'comment', 'venue', 'rating', 'createdAt',
+  'beer', 'brewery', 'breweryFull', 'comment', 'venue', 'rating', 'ratingDecimals', 'createdAt',
   'bid', 'serving', 'beerUrl', 'checkinUrl', 'purchaseVenue',
 ];
 
@@ -1433,6 +1576,7 @@ function importCapturedCheckins(text) {
   let added = 0;
   let updated = 0;
   let unchanged = 0;
+  bumpRatingPrecision(lib, items.map((item) => item?.ratingRaw ?? item?.rating));
   for (const item of items) {
     const next = checkinFromCapture(item);
     if (!next) continue;
@@ -1443,15 +1587,16 @@ function importCapturedCheckins(text) {
         count: (brewCounts.get(brewKey)?.count || 0) + 1,
       });
     }
-    const prev = byId.get(next.id);
+    const prev = findImportedCheckin(byId, next);
     if (!prev) {
-      byId.set(next.id, blankCheckinShell(next));
+      storeImportedCheckin(byId, null, blankCheckinShell(next));
       added += 1;
       continue;
     }
     const merged = mergeCapturedCheckin(prev, next);
-    if (checkinSignature(merged) !== checkinSignature(prev)) {
-      byId.set(next.id, merged);
+    if (isPlaceholderCheckin(prev) && next.id) merged.id = next.id;
+    if (String(prev.id) !== String(merged.id) || checkinSignature(merged) !== checkinSignature(prev)) {
+      storeImportedCheckin(byId, prev, merged);
       updated += 1;
     } else {
       unchanged += 1;
@@ -1467,7 +1612,7 @@ function importCapturedCheckins(text) {
 }
 
 function untappdCaptureBookmarklet() {
-  const source = String.raw`(function(){function t(el){return ((el&&el.textContent)||'').replace(/\s+/g,' ').trim();}var out=[];document.querySelectorAll('.item[data-checkin-id]').forEach(function(item){var id=item.getAttribute('data-checkin-id');var links=[].slice.call(item.querySelectorAll('.checkin p.text a'));var beer=null,brew=null,venue=null;links.forEach(function(a){var h=a.getAttribute('href')||'';if(!beer&&h.indexOf('/b/')===0)beer=a;else if(!venue&&h.indexOf('/v/')===0)venue=a;else if(!brew&&h&&h.indexOf('/user/')!==0&&h.indexOf('/b/')!==0)brew=a;});if(!id||!beer)return;var caps=item.querySelector('.caps');var rating=caps?Number(caps.getAttribute('data-rating')):null;var when=item.querySelector('a.time');var href=beer.getAttribute('href')||'';var bid=(href.match(/\/(\d+)\/?$/)||[])[1]||'';out.push({id:id,beer:t(beer),brewery:brew?t(brew):'',venue:venue?t(venue):'',rating:isFinite(rating)?rating:null,createdAt:when?(when.getAttribute('data-gregtime')||''):'',bid:bid,beerUrl:href?('https://untappd.com'+href.split('?')[0]):'',comment:t(item.querySelector('.comment-text')),serving:t(item.querySelector('.serving span')),checkinUrl:'https://untappd.com/c/'+id});});var payload=JSON.stringify({tappdInCapture:1,checkins:out});var msg=out.length?('Copied '+out.length+' check-in'+(out.length===1?'':'s')+'. Back in Tappd In, tap Paste check-ins.'):'No check-ins on this page. Open your Untappd profile while signed in, scroll to load more, then try again.';function finish(){alert(msg);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(payload).then(finish).catch(function(){prompt('Copy this into Tappd In',payload);});}else{prompt('Copy this into Tappd In',payload);}})();`;
+  const source = String.raw`(function(){function t(el){return ((el&&el.textContent)||'').replace(/\s+/g,' ').trim();}var out=[];document.querySelectorAll('.item[data-checkin-id]').forEach(function(item){var id=item.getAttribute('data-checkin-id');var links=[].slice.call(item.querySelectorAll('.checkin p.text a'));var beer=null,brew=null,venue=null;links.forEach(function(a){var h=a.getAttribute('href')||'';if(!beer&&h.indexOf('/b/')===0)beer=a;else if(!venue&&h.indexOf('/v/')===0)venue=a;else if(!brew&&h&&h.indexOf('/user/')!==0&&h.indexOf('/b/')!==0)brew=a;});if(!id||!beer)return;var caps=item.querySelector('.caps');var ratingRaw=caps?(caps.getAttribute('data-rating')||''):'';var rating=ratingRaw!==''?Number(ratingRaw):null;var when=item.querySelector('a.time');var href=beer.getAttribute('href')||'';var bid=(href.match(/\/(\d+)\/?$/)||[])[1]||'';out.push({id:id,beer:t(beer),brewery:brew?t(brew):'',venue:venue?t(venue):'',rating:isFinite(rating)?rating:null,ratingRaw:isFinite(rating)?ratingRaw:'',createdAt:when?(when.getAttribute('data-gregtime')||''):'',bid:bid,beerUrl:href?('https://untappd.com'+href.split('?')[0]):'',comment:t(item.querySelector('.comment-text')),serving:t(item.querySelector('.serving span')),checkinUrl:'https://untappd.com/c/'+id});});var payload=JSON.stringify({tappdInCapture:1,checkins:out});var msg=out.length?('Copied '+out.length+' check-in'+(out.length===1?'':'s')+'. Back in Tappd In, tap Paste check-ins.'):'No check-ins on this page. Open your Untappd profile while signed in, scroll to load more, then try again.';function finish(){alert(msg);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(payload).then(finish).catch(function(){prompt('Copy this into Tappd In',payload);});}else{prompt('Copy this into Tappd In',payload);}})();`;
   return `javascript:${source}`;
 }
 
@@ -2047,6 +2192,7 @@ const detailRemoveBtn = document.getElementById('detail-remove-btn');
 const detailStatus = document.getElementById('detail-status');
 const importExportBtn = document.getElementById('import-export-btn');
 const importExportInput = document.getElementById('import-export-input');
+const openUntappdProfileBtn = document.getElementById('open-untappd-profile-btn');
 const copyCaptureBtn = document.getElementById('copy-capture-btn');
 const pasteCheckinsBtn = document.getElementById('paste-checkins-btn');
 const capturePaste = document.getElementById('capture-paste');
@@ -2648,9 +2794,8 @@ function hadBadgeHtml(row) {
   attachLibraryMeta(row, row._breweryHint || '');
   if (!row.had && !row.rating) return '';
   const rating = row.rating != null && row.rating !== '' ? Number(row.rating) : null;
-  const label = Number.isFinite(rating)
-    ? `Had ${rating % 1 ? rating.toFixed(1) : rating}`
-    : 'Had';
+  const formatted = Number.isFinite(rating) ? fmtRating(rating) : '';
+  const label = formatted ? `Had ${formatted}` : 'Had';
   return `<span class="had-badge" title="From your Untappd check-ins">${escapeHtml(label)}</span>`;
 }
 
@@ -3683,8 +3828,10 @@ function wishlistListsFor(checkin, lib) {
 function checkinFactsHtml(checkin, lib) {
   const lines = [];
   if (checkin.globalRating != null) {
-    let text = `Untappd ${fmtRating(checkin.globalRating)}`;
-    if (checkin.globalWeighted != null) text += ` · weighted ${fmtRating(checkin.globalWeighted)}`;
+    let text = `Untappd ${fmtGlobalRating(checkin.globalRating, checkin.globalRatingDecimals)}`;
+    if (checkin.globalWeighted != null) {
+      text += ` · weighted ${fmtGlobalRating(checkin.globalWeighted, checkin.globalWeightedDecimals)}`;
+    }
     lines.push(text);
   }
   if (checkin.flavors) lines.push(checkin.flavors);
@@ -3806,7 +3953,10 @@ function applyCheckinForm(existing) {
   const createdAt = fromDatetimeLocalValue(checkinWhen.value);
   if (createdAt) next.createdAt = createdAt;
   const rating = parseBounded(checkinRating.value, { min: 0.25, max: 5, zeroIsEmpty: true });
-  if (rating !== undefined) next.rating = rating;
+  if (rating !== undefined) {
+    next.rating = rating;
+    next.ratingDecimals = rating == null ? null : ratingDecimalPlaces(checkinRating.value);
+  }
   next.serving = checkinServing.value;
   next.venue = checkinVenue.value.trim();
   next.comment = checkinNote.value.trim();
@@ -4839,6 +4989,17 @@ async function applyPastedCheckins(text) {
   renderHadLog();
   setHint(settingsStatus, `${describeCheckinImport(r) || 'Check-ins saved'}.`, 'ok');
 }
+
+openUntappdProfileBtn?.addEventListener('click', () => {
+  const user = untappdUsername(untappdUserInput?.value || '');
+  if (!user) {
+    setHint(settingsStatus, 'Enter your Untappd username or profile URL.', 'error');
+    return;
+  }
+  const prev = loadSettings();
+  saveSettings({ ...prev, untappdUser: untappdUserInput?.value?.trim() || user });
+  window.open(`https://untappd.com/user/${encodeURIComponent(user)}`, '_blank', 'noopener');
+});
 
 copyCaptureBtn?.addEventListener('click', async () => {
   const url = untappdCaptureBookmarklet();

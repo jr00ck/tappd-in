@@ -663,6 +663,7 @@ export function parseUntappdActivityHtml(html) {
       && !link.href.startsWith('/v/')
     ));
     const ratingMatch = chunk.match(/data-rating="([\d.]+)"/);
+    const ratingRaw = ratingMatch ? ratingMatch[1] : '';
     const when = activityCreatedAt(chunk, links);
     const comment = stripHtml((chunk.match(/class="comment-text"[^>]*>([\s\S]*?)<\/p>/i) || [])[1] || '');
     const serving = stripHtml((chunk.match(/class="serving"[\s\S]*?<span>([\s\S]*?)<\/span>/i) || [])[1] || '');
@@ -673,6 +674,7 @@ export function parseUntappdActivityHtml(html) {
       brewery: brew ? brew.text : '',
       venue: venue ? venue.text : '',
       rating: ratingMatch ? Number(ratingMatch[1]) : null,
+      ratingRaw,
       createdAt: when,
       bid,
       beerUrl: `https://untappd.com${beer.href.split('?')[0]}`,
