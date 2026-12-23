@@ -4,6 +4,11 @@ All notable changes to Tappd In are listed here.
 Generated with [git-cliff](https://git-cliff.org); keep commits conventional when you can.
 
 <!-- git-cliff: end of header -->
+## [0.9.7-beta] - 2026-12-20
+
+### Bug Fixes
+
+- Decode HTML entities in Untappd beer names
 ## [0.9.6-beta] - 2026-11-18
 
 ### Features
